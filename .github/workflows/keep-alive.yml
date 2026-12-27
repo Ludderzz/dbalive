@@ -26,14 +26,6 @@ jobs:
             anon_key: SUPABASE_ANON_KEY_3
 
     steps:
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install Supabase client
-        run: npm install --no-save @supabase/supabase-js
-
       - name: Ping Supabase Database (${{ matrix.name }})
         env:
           DB_NAME: ${{ matrix.name }}
@@ -48,35 +40,36 @@ jobs:
           SUPABASE_URL_3: ${{ secrets.SUPABASE_URL_3 }}
           SUPABASE_ANON_KEY_3: ${{ secrets.SUPABASE_ANON_KEY_3 }}
         run: |
-          node - <<'EOF'
-          const { createClient } = require('@supabase/supabase-js');
+          node -e '
+            const name = process.env.DB_NAME;
+            const url = process.env[process.env.URL_KEY];
+            const key = process.env[process.env.ANON_KEY_NAME];
 
-          const url = process.env[process.env.URL_KEY];
-          const key = process.env[process.env.ANON_KEY_NAME];
-
-          if (!url || !key) {
-            console.error(`[${process.env.DB_NAME}] Missing secret(s): ${process.env.URL_KEY} or ${process.env.ANON_KEY_NAME}`);
-            process.exit(1);
-          }
-
-          (async () => {
-            try {
-              const supabase = createClient(url, key, {
-                auth: { persistSession: false },
-              });
-
-              const { error } = await supabase.from('_keep_alive').select('*').limit(1);
-
-              if (error) {
-                console.error(`[${process.env.DB_NAME}] Supabase error:`, error.message);
-                process.exit(1);
-              }
-
-              console.log(`[${process.env.DB_NAME}] Successfully pinged database.`);
-            } catch (err) {
-              console.error(`[${process.env.DB_NAME}] Request failed:`, err.message);
-              if (err.cause) console.error('Cause:', err.cause);
+            if (!url || !key) {
+              console.error(`[${name}] Missing secret(s): ${process.env.URL_KEY} or ${process.env.ANON_KEY_NAME}`);
               process.exit(1);
             }
-          })();
-          EOF
+
+            const endpoint = `${url.replace(/\/+$/, "")}/rest/v1/_keep_alive?select=*&limit=1`;
+
+            (async () => {
+              try {
+                const res = await fetch(endpoint, {
+                  headers: {
+                    apikey: key,
+                    Authorization: `Bearer ${key}`,
+                  },
+                });
+                if (!res.ok) {
+                  const text = await res.text();
+                  console.error(`[${name}] HTTP ${res.status}: ${text}`);
+                  process.exit(1);
+                }
+                console.log(`[${name}] Successfully pinged database.`);
+              } catch (err) {
+                console.error(`[${name}] Fetch failed:`, err.message);
+                if (err.cause) console.error("Cause:", err.cause);
+                process.exit(1);
+              }
+            })();
+          '
