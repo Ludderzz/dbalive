@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        db:
+        include:
           - name: "Database 1"
             url_key: SUPABASE_URL
             anon_key: SUPABASE_ANON_KEY
@@ -26,47 +26,57 @@ jobs:
             anon_key: SUPABASE_ANON_KEY_3
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Install dependencies
-        run: npm install @supabase/supabase-js ws
+      - name: Install Supabase client
+        run: npm install --no-save @supabase/supabase-js
 
-      - name: Ping Supabase Database (${{ matrix.db.name }})
+      - name: Ping Supabase Database (${{ matrix.name }})
         env:
-          SUPABASE_URL: ${{ secrets[matrix.db.url_key] }}
-          SUPABASE_ANON_KEY: ${{ secrets[matrix.db.anon_key] }}
+          DB_NAME: ${{ matrix.name }}
+          URL_KEY: ${{ matrix.url_key }}
+          ANON_KEY_NAME: ${{ matrix.anon_key }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_URL_1: ${{ secrets.SUPABASE_URL_1 }}
+          SUPABASE_ANON_KEY_1: ${{ secrets.SUPABASE_ANON_KEY_1 }}
+          SUPABASE_URL_2: ${{ secrets.SUPABASE_URL_2 }}
+          SUPABASE_ANON_KEY_2: ${{ secrets.SUPABASE_ANON_KEY_2 }}
+          SUPABASE_URL_3: ${{ secrets.SUPABASE_URL_3 }}
+          SUPABASE_ANON_KEY_3: ${{ secrets.SUPABASE_ANON_KEY_3 }}
         run: |
-          node -e "
-            const { createClient } = require('@supabase/supabase-js');
-            const ws = require('ws');
+          node - <<'EOF'
+          const { createClient } = require('@supabase/supabase-js');
 
-            const url = process.env.SUPABASE_URL;
-            const key = process.env.SUPABASE_ANON_KEY;
+          const url = process.env[process.env.URL_KEY];
+          const key = process.env[process.env.ANON_KEY_NAME];
 
-            if (!url || !key) {
-              console.error('Missing URL or Anon Key for this step.');
-              process.exit(1);
-            }
+          if (!url || !key) {
+            console.error(`[${process.env.DB_NAME}] Missing secret(s): ${process.env.URL_KEY} or ${process.env.ANON_KEY_NAME}`);
+            process.exit(1);
+          }
 
-            const supabase = createClient(url, key, {
-              auth: { persistSession: false },
-              realtime: { transport: ws }
-            });
+          (async () => {
+            try {
+              const supabase = createClient(url, key, {
+                auth: { persistSession: false },
+              });
 
-            async function run() {
-              const { data, error } = await supabase.from('_keep_alive').select('*').limit(1);
+              const { error } = await supabase.from('_keep_alive').select('*').limit(1);
+
               if (error) {
-                console.error('Error pinging database:', error.message);
+                console.error(`[${process.env.DB_NAME}] Supabase error:`, error.message);
                 process.exit(1);
               }
-              console.log('Successfully pinged database!');
-            }
 
-            run();
-          "
+              console.log(`[${process.env.DB_NAME}] Successfully pinged database.`);
+            } catch (err) {
+              console.error(`[${process.env.DB_NAME}] Request failed:`, err.message);
+              if (err.cause) console.error('Cause:', err.cause);
+              process.exit(1);
+            }
+          })();
+          EOF
